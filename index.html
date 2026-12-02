@@ -122,24 +122,35 @@
     // gender, and birthDate plus Observation.code, component, valueQuantity,
     // effectiveDateTime, and issued. The student should see the identity first,
     // then the four latest result rows or a clear empty/error message.
-    FHIR.oauth2.ready()
-      .then(function (client) {
-        return client.patient.read().then(function (patient) {
-          showPatient(patient);
-          document.getElementById("signed-out").hidden = true;
-          document.getElementById("record").hidden = false;
-          return loadObservations(client, client.patient.id)
-            .then(function (observations) {
-              renderObservations(observations);
-            })
-            .catch(function (error) {
-              showObservationError(error);
-            });
+    // The home page is also the signed-out landing page. Do not call ready()
+    // on an ordinary visit, because there is no OAuth state until the user has
+    // started sign-in and the authorization server has redirected back here.
+    // The student should see the Welcome links without a misleading state error.
+    var callbackParams = new URLSearchParams(window.location.search);
+    if (callbackParams.has("error") || callbackParams.has("error_description")) {
+      showPageError(
+        callbackParams.get("error_description") || callbackParams.get("error")
+      );
+    } else if (callbackParams.has("code") && callbackParams.has("state")) {
+      FHIR.oauth2.ready()
+        .then(function (client) {
+          return client.patient.read().then(function (patient) {
+            showPatient(patient);
+            document.getElementById("signed-out").hidden = true;
+            document.getElementById("record").hidden = false;
+            return loadObservations(client, client.patient.id)
+              .then(function (observations) {
+                renderObservations(observations);
+              })
+              .catch(function (error) {
+                showObservationError(error);
+              });
+          });
+        })
+        .catch(function (error) {
+          showPageError(error);
         });
-      })
-      .catch(function (error) {
-        showPageError(error);
-      });
+    }
 
     var signOut = document.getElementById("sign-out");
     if (signOut) {
