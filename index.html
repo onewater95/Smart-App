@@ -154,13 +154,35 @@
     // It reads the returned Bundle.entry[].resource values; the student should see
     // the matching observations rendered in the Recent results table.
     function loadObservations(client, patientId) {
+      // FHIR token searches use the LOINC system and code together. The comma
+      // means "any of these codes"; the patient filter keeps results patient-specific.
+      var loincTokens = observationCodes.map(function (code) {
+        return "http://loinc.org|" + code;
+      });
       var query = "Observation?patient=" + encodeURIComponent(patientId)
-        + "&code=" + encodeURIComponent(observationCodes.join(","))
+        + "&code=" + encodeURIComponent(loincTokens.join(","))
         + "&_count=100";
       return client.request(query).then(function (bundle) {
-        return ((bundle && bundle.entry) || [])
-          .map(function (entry) { return entry.resource; })
-          .filter(function (resource) { return resource && resource.resourceType === "Observation"; });
+        return readObservationPages(client, bundle, []);
+      });
+    }
+
+    // This follows every next link in the Observation search Bundle.
+    // It reads Bundle.entry[].resource and Bundle.link[relation=next]; the student
+    // should see the newest matching results even when the server paginates results.
+    function readObservationPages(client, bundle, collected) {
+      var observations = collected || [];
+      ((bundle && bundle.entry) || []).forEach(function (entry) {
+        if (entry.resource && entry.resource.resourceType === "Observation") {
+          observations.push(entry.resource);
+        }
+      });
+      var nextLink = ((bundle && bundle.link) || []).filter(function (link) {
+        return link && link.relation === "next" && link.url;
+      })[0];
+      if (!nextLink) return Promise.resolve(observations);
+      return client.request(nextLink.url).then(function (nextBundle) {
+        return readObservationPages(client, nextBundle, observations);
       });
     }
 
@@ -191,9 +213,17 @@
     function formatPatientAge(birthDate) {
       if (!birthDate) return "Not recorded";
       var parts = birthDate.split("-").map(Number);
-      if (!parts[0]) return "Not recorded";
-      var birthMonth = (parts[1] || 1) - 1;
-      var birthDay = parts[2] || 1;
+      if (!parts[0] || parts[0] < 1) return "Not recorded";
+      var month = parts[1] || 1;
+      var day = parts[2] || 1;
+      if (month < 1 || month > 12 || day < 1 || day > 31) return "Not recorded";
+      var birthCheck = new Date(parts[0], month - 1, day);
+      if (birthCheck.getFullYear() !== parts[0] ||
+          birthCheck.getMonth() !== month - 1 || birthCheck.getDate() !== day) {
+        return "Not recorded";
+      }
+      var birthMonth = month - 1;
+      var birthDay = day;
       var today = new Date();
       var age = today.getFullYear() - parts[0];
       if (today.getMonth() < birthMonth ||
@@ -294,11 +324,13 @@
       var bpText = hasSystolic && hasDiastolic
         ? systolicValue + "/" + diastolicValue + " " + bpUnit
         : "Not recorded";
-      var bpDateSource = panel || systolicObservation || diastolicObservation;
-      if (systolicObservation && diastolicObservation &&
-          observationTimestamp(diastolicObservation) > observationTimestamp(systolicObservation)) {
-        bpDateSource = diastolicObservation;
-      }
+      // Use the date from whichever contributing Observation is newest.
+      // This may be the BP panel or one of the separate component Observations.
+      var bpDateSource = [panel, systolicObservation, diastolicObservation]
+        .filter(Boolean)
+        .sort(function (a, b) {
+          return observationTimestamp(b) - observationTimestamp(a);
+        })[0] || null;
       setResultRow("bp", bpText, bpDateSource);
     }
 
