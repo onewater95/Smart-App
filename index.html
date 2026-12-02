@@ -154,32 +154,13 @@
     // It reads the returned Bundle.entry[].resource values; the student should see
     // the matching observations rendered in the Recent results table.
     function loadObservations(client, patientId) {
-      var loincTokens = observationCodes.map(function (code) {
-        return "http://loinc.org|" + code;
-      }).join(",");
       var query = "Observation?patient=" + encodeURIComponent(patientId)
-        + "&code=" + encodeURIComponent(loincTokens)
+        + "&code=" + encodeURIComponent(observationCodes.join(","))
         + "&_count=100";
-      return readObservationPages(client, query, []);
-    }
-
-    // This follows the FHIR Bundle next link until every page of this same
-    // Observation search has been read. It reads Bundle.entry[].resource and
-    // Bundle.link; the student should see results even when they span pages.
-    function readObservationPages(client, pageUrl, collected) {
-      return client.request(pageUrl).then(function (bundle) {
-        var current = ((bundle && bundle.entry) || [])
+      return client.request(query).then(function (bundle) {
+        return ((bundle && bundle.entry) || [])
           .map(function (entry) { return entry.resource; })
-          .filter(function (resource) {
-            return resource && resource.resourceType === "Observation";
-          });
-        var all = collected.concat(current);
-        var nextLink = ((bundle && bundle.link) || []).filter(function (link) {
-          return link && link.relation === "next" && link.url;
-        })[0];
-        return nextLink
-          ? readObservationPages(client, nextLink.url, all)
-          : all;
+          .filter(function (resource) { return resource && resource.resourceType === "Observation"; });
       });
     }
 
@@ -210,9 +191,7 @@
     function formatPatientAge(birthDate) {
       if (!birthDate) return "Not recorded";
       var parts = birthDate.split("-").map(Number);
-      if (!parts[0] || parts[0] > new Date().getFullYear() ||
-          (parts[1] && (parts[1] < 1 || parts[1] > 12)) ||
-          (parts[2] && (parts[2] < 1 || parts[2] > 31))) return "Not recorded";
+      if (!parts[0]) return "Not recorded";
       var birthMonth = (parts[1] || 1) - 1;
       var birthDay = parts[2] || 1;
       var today = new Date();
@@ -315,11 +294,11 @@
       var bpText = hasSystolic && hasDiastolic
         ? systolicValue + "/" + diastolicValue + " " + bpUnit
         : "Not recorded";
-      var bpDateCandidates = [panel, systolicObservation, diastolicObservation]
-        .filter(Boolean);
-      var bpDateSource = bpDateCandidates.sort(function (a, b) {
-        return observationTimestamp(b) - observationTimestamp(a);
-      })[0] || null;
+      var bpDateSource = panel || systolicObservation || diastolicObservation;
+      if (systolicObservation && diastolicObservation &&
+          observationTimestamp(diastolicObservation) > observationTimestamp(systolicObservation)) {
+        bpDateSource = diastolicObservation;
+      }
       setResultRow("bp", bpText, bpDateSource);
     }
 
