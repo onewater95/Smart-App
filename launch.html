@@ -29,21 +29,39 @@
       + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
       + "/fhir";
 
-    // authorize() redirects the browser. Code after it does not run
-    // unless the sandbox cannot be reached.
-    FHIR.oauth2.authorize({
+    // Use the iss supplied by a SMART launcher when present. Otherwise use
+    // the local SMART Health IT patient-standalone sandbox URL above.
+    // This avoids locking the app to the sandbox when a launcher supplies
+    // its own FHIR server URL in the launch query string.
+    var launchParams = new URLSearchParams(window.location.search);
+    var authorizeOptions = {
       // Public client. The sandbox does not require a registered secret.
       clientId: "my_web_app",
-      // launch/patient asks the sandbox to pick the patient during sign-in.
+      // Keep all original scopes; app code reads only Patient and Observation.
       scope: "launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/Immunization.read patient/Observation.read",
-      // Must be this app's index.html. fhir-client turns the relative URL
-      // into the full GitHub Pages URL before sending it.
-      redirectUri: "index.html",
-      iss: sandboxIss
-    }).catch(function (error) {
+      // fhir-client resolves this relative URL to the app's index.html.
+      redirectUri: "index.html"
+    };
+    if (!launchParams.has("iss")) {
+      authorizeOptions.iss = sandboxIss;
+    }
+
+    // Show a readable message if the client library or authorization request fails.
+    function showLaunchError(error) {
       document.querySelector("h1").textContent = "Could not start sign-in";
-      document.getElementById("error").textContent = error.message || String(error);
-    });
+      document.getElementById("error").textContent =
+        (error && error.message) || String(error || "The SMART sign-in service is unavailable.");
+    }
+
+    if (!window.FHIR || !FHIR.oauth2 || typeof FHIR.oauth2.authorize !== "function") {
+      showLaunchError("The SMART client library did not load. Please refresh and try again.");
+    } else {
+      try {
+        FHIR.oauth2.authorize(authorizeOptions).catch(showLaunchError);
+      } catch (error) {
+        showLaunchError(error);
+      }
+    }
   </script>
 </body>
 </html>
