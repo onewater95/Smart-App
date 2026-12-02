@@ -34,6 +34,10 @@
     .identity-grid div { min-width: 0; }
     dt { color: #465467; font-size: 0.9rem; font-weight: 600; }
     dd { margin: 0.15rem 0 0; overflow-wrap: anywhere; }
+    .visually-hidden {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+    }
     table { width: 100%; border-collapse: collapse; }
     th, td { padding: 0.85rem 0.5rem; border-bottom: 1px solid #e2e7ef; text-align: left; vertical-align: top; }
     th { font-weight: 650; }
@@ -124,10 +128,15 @@
           showPatient(patient);
           document.getElementById("signed-out").hidden = true;
           document.getElementById("record").hidden = false;
-          return loadObservations(client, client.patient.id);
+          return loadObservations(client, client.patient.id)
+            .then(function (observations) {
+              renderObservations(observations);
+            })
+            .catch(function (error) {
+              showObservationError(error);
+            });
         });
       })
-      .then(renderObservations)
       .catch(function (error) {
         showPageError(error);
       });
@@ -245,13 +254,19 @@
     // blood pressure, HDL, and LDL, with dates or "Not recorded" for missing values.
     function renderObservations(observations) {
       document.getElementById("loading").hidden = true;
-      if (!observations.length) {
+      var height = latestObservation(observations, "8302-2");
+      var hdl = latestObservation(observations, "2085-9");
+      var ldl = latestObservation(observations, "13457-7");
+      if (!height && !hdl && !ldl &&
+          !latestObservation(observations, "85354-9") &&
+          !latestObservation(observations, "8480-6") &&
+          !latestObservation(observations, "8462-4")) {
         document.getElementById("empty-state").hidden = false;
       }
 
-      setResultRow("height", latestObservation(observations, "8302-2"));
-      setResultRow("hdl", latestObservation(observations, "2085-9"));
-      setResultRow("ldl", latestObservation(observations, "13457-7"));
+      setResultRow("height", height);
+      setResultRow("hdl", hdl);
+      setResultRow("ldl", ldl);
 
       var panel = latestObservation(observations, "85354-9");
       var systolic = panel && (panel.component || []).filter(function (item) {
