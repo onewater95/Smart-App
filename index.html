@@ -278,12 +278,14 @@
 
       var systolicObservation = latestObservation(observations, "8480-6");
       var diastolicObservation = latestObservation(observations, "8462-4");
-      var systolicQuantity = systolic && systolic.valueQuantity;
-      var diastolicQuantity = diastolic && diastolic.valueQuantity;
+      var systolicQuantity = (systolic && systolic.valueQuantity)
+        || (systolicObservation && systolicObservation.valueQuantity);
+      var diastolicQuantity = (diastolic && diastolic.valueQuantity)
+        || (diastolicObservation && diastolicObservation.valueQuantity);
       var systolicValue = systolicQuantity && systolicQuantity.value != null
-        ? String(systolicQuantity.value) : (systolicObservation ? quantityText(systolicObservation) : "Not recorded");
+        ? String(systolicQuantity.value) : "Not recorded";
       var diastolicValue = diastolicQuantity && diastolicQuantity.value != null
-        ? String(diastolicQuantity.value) : (diastolicObservation ? quantityText(diastolicObservation) : "Not recorded");
+        ? String(diastolicQuantity.value) : "Not recorded";
       var bpUnit = (systolicQuantity && (systolicQuantity.unit || systolicQuantity.code))
         || (diastolicQuantity && (diastolicQuantity.unit || diastolicQuantity.code))
         || "mmHg";
