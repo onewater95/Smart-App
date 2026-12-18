@@ -4,12 +4,251 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Health Check | SMART Patient App</title>
+  <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <script src="config.js"></script>
+  <script src="fhir-utils.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.5; color: #182230; background: #f5f7fa;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.25rem; }
+    main { width: 100%; max-width: 48rem; margin: 0 auto; }
+    h1 { margin: 0 0 1.25rem; font-size: clamp(1.6rem, 5vw, 2rem); line-height: 1.2; }
+    h2 { margin: 0 0 0.75rem; font-size: 1.2rem; }
+    section { margin: 1rem 0; padding: 1.25rem; border: 1px solid #d8dee8; border-radius: 0.75rem; background: #fff; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 0.6rem 0.5rem; border-bottom: 1px solid #e2e7ef; text-align: left; vertical-align: top; }
+    tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+    td.detail { color: #465467; font-size: 0.9rem; overflow-wrap: anywhere; }
+    .result { font-weight: 700; white-space: nowrap; }
+    .pass { color: #155c33; } .warn { color: #6b4a00; } .fail { color: #8b1e1e; } .info { color: #24344d; }
+    .server { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
+    details.raw { margin-top: 1rem; font-size: 0.9rem; }
+    details.raw > summary { cursor: pointer; color: #174ea6; font-weight: 600; }
+    pre { max-height: 22rem; overflow: auto; margin: 0.5rem 0 0; padding: 0.75rem; border-radius: 0.5rem; background: #0f1724; color: #e6edf6; font-size: 0.8rem; }
+    a { color: #174ea6; }
+    a:focus-visible, summary:focus-visible { outline: 3px solid #174ea6; outline-offset: 3px; }
+    @media (max-width: 26rem) { body { padding: 0.75rem; } section { padding: 1rem; } }
+  </style>
 </head>
 <body>
   <main>
     <h1>Health Check</h1>
-    <p>OK. Static hosting is working and I am awesome.</p>
+    <p>This page checks the hosting, the FHIR server and the SMART settings this app depends on.</p>
+    <p>FHIR server: <span id="server" class="server">…</span></p>
+
+    <section aria-labelledby="app-title">
+      <h2 id="app-title">App and hosting</h2>
+      <table><tbody id="app-checks"></tbody></table>
+    </section>
+
+    <section aria-labelledby="smart-title">
+      <h2 id="smart-title">SMART configuration</h2>
+      <p class="info" id="smart-status" role="status">Checking…</p>
+      <table><tbody id="smart-checks"></tbody></table>
+      <details class="raw" data-key="smart"><summary>View .well-known/smart-configuration JSON</summary></details>
+    </section>
+
+    <section aria-labelledby="cap-title">
+      <h2 id="cap-title">FHIR server capability</h2>
+      <p class="info" id="cap-status" role="status">Checking…</p>
+      <table><tbody id="cap-checks"></tbody></table>
+      <details class="raw" data-key="metadata"><summary>View CapabilityStatement JSON</summary></details>
+    </section>
+
+    <section aria-labelledby="session-title">
+      <h2 id="session-title">Your session</h2>
+      <table><tbody id="session-checks"></tbody></table>
+    </section>
+
     <p><a href="./">Back to the app</a></p>
   </main>
+
+  <script>
+    var raw = {};
+    var appRows = document.getElementById("app-checks");
+
+    addRow(appRows, "Static hosting", "pass", "This page was served.");
+    addRow(appRows, "SMART client library (fhirclient)", window.FHIR && FHIR.oauth2 ? "pass" : "fail",
+      window.FHIR ? "Loaded from the CDN." : "Did not load. Sign-in will not work.");
+    addRow(appRows, "App settings (config.js)", window.APP_CONFIG ? "pass" : "fail",
+      window.APP_CONFIG ? "Loaded." : "Did not load.");
+    addRow(appRows, "FHIR helpers (fhir-utils.js)", window.FhirUtils ? "pass" : "fail",
+      window.FhirUtils ? "Loaded." : "Did not load.");
+
+    lazyRaw();
+    getSession().then(function (client) {
+      var params = new URLSearchParams(location.search);
+      var serverUrl = (client && client.state.serverUrl) || params.get("iss")
+        || (window.APP_CONFIG && APP_CONFIG.sandboxIss);
+      if (!serverUrl) return;
+      serverUrl = serverUrl.replace(/\/$/, "");
+      document.getElementById("server").textContent = serverUrl
+        + (client ? " (from your session)" : " (sandbox default)");
+      checkSmartConfiguration(serverUrl);
+      checkCapability(serverUrl);
+      checkSession(client);
+    });
+
+    // Uses the stored SMART session in this tab if there is one.
+    // No session is normal: the page still checks the server.
+    function getSession() {
+      if (!window.FHIR || !sessionStorage.getItem("SMART_KEY")) return Promise.resolve(null);
+      return FHIR.oauth2.ready().catch(function () { return null; });
+    }
+
+    function getJson(url, accept) {
+      return fetch(url, { headers: { Accept: accept } }).then(function (response) {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      });
+    }
+
+    // Reads the server's SMART discovery document.
+    function checkSmartConfiguration(serverUrl) {
+      var rows = document.getElementById("smart-checks");
+      var status = document.getElementById("smart-status");
+      var url = serverUrl + "/.well-known/smart-configuration";
+      getJson(url, "application/json").then(function (config) {
+        raw.smart = { url: url, json: config };
+        status.textContent = "GET " + url;
+        addRow(rows, "Authorization endpoint", config.authorization_endpoint ? "pass" : "fail",
+          config.authorization_endpoint || "Missing");
+        addRow(rows, "Token endpoint", config.token_endpoint ? "pass" : "fail",
+          config.token_endpoint || "Missing");
+
+        var methods = config.code_challenge_methods_supported || [];
+        addRow(rows, "PKCE (S256)", methods.indexOf("S256") !== -1 ? "pass" : "warn",
+          methods.length ? "Supported: " + methods.join(", ") : "Not listed by the server.");
+
+        var caps = config.capabilities || [];
+        [["launch-standalone", "Standalone launch"],
+         ["context-standalone-patient", "Patient picked at sign-in"],
+         ["client-public", "Public client (no secret)"],
+         ["permission-patient", "Patient-level scopes"]].forEach(function (pair) {
+          addRow(rows, pair[1], caps.indexOf(pair[0]) !== -1 ? "pass" : "warn",
+            caps.indexOf(pair[0]) !== -1 ? pair[0] : pair[0] + " not listed");
+        });
+
+        var supported = config.scopes_supported;
+        if (Array.isArray(supported) && window.APP_CONFIG) {
+          var missing = APP_CONFIG.scope.split(" ").filter(function (s) {
+            return supported.indexOf(s) === -1 && !/^patient\//.test(s);
+          });
+          addRow(rows, "Requested non-resource scopes", missing.length ? "warn" : "pass",
+            missing.length ? "Not listed: " + missing.join(", ") : "All listed by the server.");
+        }
+      }).catch(function (error) {
+        status.textContent = "GET " + url;
+        addRow(rows, "Discovery document", "fail", "Could not read it: " + error.message);
+      });
+    }
+
+    // Reads the CapabilityStatement and checks every resource type the app uses.
+    function checkCapability(serverUrl) {
+      var rows = document.getElementById("cap-checks");
+      var status = document.getElementById("cap-status");
+      var url = serverUrl + "/metadata";
+      getJson(url, "application/fhir+json").then(function (cap) {
+        raw.metadata = { url: url, json: cap };
+        status.textContent = "GET " + url;
+        var version = cap.fhirVersion || "";
+        addRow(rows, "FHIR version", /^4\.0/.test(version) ? "pass" : "warn",
+          (version || "Not stated") + " (this app expects R4, 4.0.x)");
+        if (cap.software) {
+          addRow(rows, "Server software", "info",
+            [cap.software.name, cap.software.version].filter(Boolean).join(" "));
+        }
+        var server = (cap.rest || []).filter(function (r) { return r.mode === "server"; })[0] || {};
+        var byType = {};
+        (server.resource || []).forEach(function (r) { byType[r.type] = r; });
+        (window.APP_CONFIG ? APP_CONFIG.resources : []).forEach(function (type) {
+          var entry = byType[type];
+          var canRead = entry && (entry.interaction || []).some(function (i) {
+            return i.code === "read" || i.code === "search-type";
+          });
+          addRow(rows, type, canRead ? "pass" : "fail",
+            canRead ? "Read/search supported." : "Not supported by this server.");
+        });
+        var mr = byType.MedicationRequest;
+        if (mr) {
+          var includes = mr.searchInclude || [];
+          var ok = includes.some(function (s) { return /MedicationRequest:medication/.test(s); });
+          addRow(rows, "_include=MedicationRequest:medication", ok ? "pass" : "warn",
+            ok ? "Supported." : "Not listed. Medication names may come from the request only.");
+        }
+      }).catch(function (error) {
+        status.textContent = "GET " + url;
+        addRow(rows, "CapabilityStatement", "fail", "Could not read it: " + error.message);
+      });
+    }
+
+    // Shows what was actually granted. Never shows the access token itself.
+    function checkSession(client) {
+      var rows = document.getElementById("session-checks");
+      if (!client) {
+        addRow(rows, "Signed in", "info", "Not signed in in this tab. Sign in to check granted scopes.");
+        return;
+      }
+      var state = client.state;
+      var token = state.tokenResponse || {};
+      addRow(rows, "Signed in", "pass", "Patient ID: " + (client.patient.id || "not provided"));
+
+      var granted = token.scope || "";
+      addRow(rows, "Granted scopes", granted ? "info" : "warn", granted || "The server did not report scopes.");
+      if (granted && window.APP_CONFIG && window.FhirUtils) {
+        var notGranted = APP_CONFIG.resources.filter(function (type) {
+          return !FhirUtils.hasScope(granted, type);
+        });
+        addRow(rows, "Read access for each section", notGranted.length ? "warn" : "pass",
+          notGranted.length ? "Not granted: " + notGranted.join(", ") + ". Those sections will say so."
+            : "Every resource the app reads was granted.");
+      }
+
+      if (state.expiresAt) {
+        var minutes = Math.round((state.expiresAt * 1000 - Date.now()) / 60000);
+        addRow(rows, "Access token", minutes > 0 ? "pass" : "warn",
+          minutes > 0 ? "Valid for about " + minutes + " more minutes."
+            : "Expired. Sign in again" + (token.refresh_token ? " or reload the app to refresh." : "."));
+      }
+      addRow(rows, "Token storage", "info",
+        "Kept only in this tab's sessionStorage and cleared by Sign out. The token is never displayed.");
+    }
+
+    function addRow(tbody, label, result, detail) {
+      var labels = { pass: "Pass", warn: "Warning", fail: "Fail", info: "Info" };
+      var tr = document.createElement("tr");
+      var th = document.createElement("th");
+      th.scope = "row";
+      th.textContent = label;
+      var tdResult = document.createElement("td");
+      tdResult.className = "result " + result;
+      tdResult.textContent = labels[result];
+      var tdDetail = document.createElement("td");
+      tdDetail.className = "detail";
+      tdDetail.textContent = detail || "";
+      tr.appendChild(th); tr.appendChild(tdResult); tr.appendChild(tdDetail);
+      tbody.appendChild(tr);
+    }
+
+    function lazyRaw() {
+      Array.prototype.forEach.call(document.querySelectorAll("details.raw"), function (details) {
+        details.addEventListener("toggle", function () {
+          if (!details.open || details.dataset.rendered) return;
+          var data = raw[details.dataset.key];
+          var pre = document.createElement("pre");
+          pre.tabIndex = 0;
+          pre.textContent = data ? JSON.stringify(data.json, null, 2) : "Not loaded yet. Close and open this again.";
+          if (data) details.dataset.rendered = "true";
+          var old = details.querySelector("pre");
+          if (old) old.remove();
+          details.appendChild(pre);
+        });
+      });
+    }
+  </script>
 </body>
 </html>
