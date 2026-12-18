@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in | SMART Patient App</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <script src="config.js"></script>
 </head>
 <body>
   <main>
@@ -13,37 +14,19 @@
     <p id="error"></p>
   </main>
   <script>
-    // Patient standalone against the SMART Health IT R4 sandbox.
-    // The sandbox reads the "/sim/..." segment and shows a patient login
-    // because the launch type is patient-standalone (the 3 below).
+    // Server, client id and scopes come from config.js so that the
+    // Health check page tests the same settings.
     // A different iss on the query string wins, so the SMART Launcher can
-    // still start this same page.
-    var launchOptions = [
-      3, "", "", "AUTO",
-      0, 0, 0,
-      "", "", "", "", "", "", "",
-      0, 1, ""
-    ];
-
-    var sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
-      + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
-      + "/fhir";
-
-    // Use the iss supplied by a SMART launcher when present. Otherwise use
-    // the local SMART Health IT patient-standalone sandbox URL above.
-    // This avoids locking the app to the sandbox when a launcher supplies
-    // its own FHIR server URL in the launch query string.
+    // still start this same page against its own FHIR server.
     var launchParams = new URLSearchParams(window.location.search);
     var authorizeOptions = {
-      // Public client. The sandbox does not require a registered secret.
-      clientId: "my_web_app",
-      // Keep all original scopes; app code reads only Patient and Observation.
-      scope: "launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/Immunization.read patient/Observation.read",
+      clientId: APP_CONFIG.clientId,
+      scope: APP_CONFIG.scope,
       // fhir-client resolves this relative URL to the app's index.html.
       redirectUri: "index.html"
     };
     if (!launchParams.has("iss")) {
-      authorizeOptions.iss = sandboxIss;
+      authorizeOptions.iss = APP_CONFIG.sandboxIss;
     }
 
     // Show a readable message if the client library or authorization request fails.
@@ -53,7 +36,9 @@
         (error && error.message) || String(error || "The SMART sign-in service is unavailable.");
     }
 
-    if (!window.FHIR || !FHIR.oauth2 || typeof FHIR.oauth2.authorize !== "function") {
+    if (!window.APP_CONFIG) {
+      showLaunchError("The app settings (config.js) did not load. Please refresh and try again.");
+    } else if (!window.FHIR || !FHIR.oauth2 || typeof FHIR.oauth2.authorize !== "function") {
       showLaunchError("The SMART client library did not load. Please refresh and try again.");
     } else {
       try {

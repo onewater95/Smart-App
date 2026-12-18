@@ -1,31 +1,102 @@
 # SMART Patient App
 
-A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in against the SMART Health IT R4 sandbox. The app builds an International Patient Summary from that record and can create a SMART Health Link for it.
+A patient-facing SMART on FHIR app, hosted on GitHub Pages and built during the HL7 Break the Code 2026/27 cohort (FHIR Application Builder track).
+
+The patient signs in to the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/) with a standalone launch. The app then reads that patient's record with FHIR REST requests and shows:
+
+- **Patient identity**: name, gender, birth date and age
+- **Recent results**: latest height, blood pressure, HDL and LDL
+- **Allergies and intolerances**: with status, criticality and reactions
+- **Health problems**: current conditions, with past ones in a collapsible list
+- **Medications**: current prescriptions, with past ones in a collapsible list
+- **Immunizations**: completed doses grouped by vaccine, with the latest date
+
+Every section has a **View FHIR request and JSON** panel that shows the exact request URL and the JSON the server returned, page by page.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | App home and OAuth redirect target. Shows an International Patient Summary and can create a SMART Health Link. |
+| `index.html` | App home and OAuth redirect target. Loads and displays the patient record. |
 | `launch.html` | Patient standalone launch. Calls `FHIR.oauth2.authorize()`. |
-| `health.html` | Static hosting smoke check. |
+| `health.html` | Health check: hosting, SMART configuration, CapabilityStatement and the current session. |
+| `config.js` | Shared settings: sandbox server URL, client ID and requested scopes. |
+| `fhir-utils.js` | Pure functions that turn FHIR JSON into display values (no DOM access). |
 | `.nojekyll` | Serves the files as-is on GitHub Pages. |
-| `README.md` | Publishing instructions and how to sign in. |
+| `README.md` | This file. |
+
+The app uses [fhirclient.js 3.0.1](https://github.com/smart-on-fhir/client-js) from jsDelivr. There is no build step.
+
+## FHIR requests
+
+| Section | Request | Resources and elements used |
+| --- | --- | --- |
+| Patient identity | `GET Patient/{id}` | `name`, `gender`, `birthDate` |
+| Recent results | `GET Observation?patient={id}&code=http://loinc.org\|8302-2,85354-9,8480-6,8462-4,2085-9,13457-7&_count=100` | `code`, `status`, `valueQuantity`, `component`, `effectiveDateTime` |
+| Allergies | `GET AllergyIntolerance?patient={id}` | `code`, `clinicalStatus`, `verificationStatus`, `criticality`, `reaction.manifestation` |
+| Health problems | `GET Condition?patient={id}` | `code`, `clinicalStatus`, `verificationStatus`, `onset[x]`, `abatement[x]` |
+| Medications | `GET MedicationRequest?patient={id}&_include=MedicationRequest:medication` | `status`, `medication[x]`, `authoredOn`, `dosageInstruction.text`, included `Medication.code` |
+| Immunizations | `GET Immunization?patient={id}` | `status`, `vaccineCode`, `occurrence[x]` |
+
+Every search follows `Bundle.link[relation=next]` until the last page.
+
+LOINC codes: 8302-2 body height, 85354-9 blood pressure panel, 8480-6 systolic, 8462-4 diastolic, 2085-9 HDL cholesterol, 13457-7 LDL cholesterol (calculated).
+
+## SMART authorization
+
+`launch.html` requests these scopes (defined in `config.js`):
+
+```
+launch/patient openid fhirUser
+patient/Patient.read patient/Observation.read patient/AllergyIntolerance.read
+patient/Condition.read patient/MedicationRequest.read patient/Medication.read
+patient/Immunization.read
+```
+
+The app requests only the resource types it displays. `patient/Medication.read` is needed for the `_include` of Medication resources.
+
+Before each section is requested, the app compares the resource type with the scopes the server actually granted (`tokenResponse.scope`). If a scope was not granted, the section says so and no request is sent.
+
+If `launch.html` is opened with an `iss` parameter (for example from the [SMART App Launcher](https://launch.smarthealthit.org/)), that server is used instead of the default sandbox.
+
+## Responsible data handling
+
+- **Least privilege**: only the scopes for the displayed sections are requested.
+- **Erroneous records are hidden**: Observations with status `entered-in-error` or `cancelled`, allergies and conditions marked `refuted` or `entered-in-error`, MedicationRequests marked `entered-in-error`, and immunizations that were not `completed` are not shown.
+- **Codes, not free text**: results are matched on the LOINC `system` and `code`, never on `code.text`.
+- **Value and date from the same reading**: a blood pressure value and its date always come from the same Observation.
+- **Dates shown as recorded**: date-only values such as `2021-03-03` are shown as written, so the time zone cannot move them to the previous day.
+- **Clear states**: each section separately reports "not permitted", "nothing recorded" and "request failed", and one failed section does not hide the others.
+- **No unsafe HTML**: all FHIR text is inserted with `textContent`.
+- **No data leaves the browser**: the app only talks to the FHIR server. The session lives in this tab's `sessionStorage`; **Sign out** clears it. The Health check never displays the access token.
+- The data shown is sandbox test data for learning, not medical advice.
+
+## Health check
+
+`health.html` reports Pass, Warning, Fail or Info for:
+
+1. **App and hosting**: the page, fhirclient, `config.js` and `fhir-utils.js` loaded.
+2. **SMART configuration**: reads `/.well-known/smart-configuration` and checks the authorization and token endpoints, PKCE (S256), `launch-standalone`, `context-standalone-patient`, `client-public` and `permission-patient`.
+3. **FHIR server capability**: reads `/metadata` and checks the FHIR version (R4), that every resource type the app uses is supported, and `_include=MedicationRequest:medication`.
+4. **Your session** (after sign-in): patient ID, granted scopes, any missing read access, and how long the access token remains valid.
+
+Without a session it checks the default sandbox server. Add `?iss=<FHIR base URL>` to check another server.
 
 ## Publish and verify
 
-1. Put these files, including `.nojekyll`, at the root of a GitHub project repository and push them to `main`.
+1. Put these files at the root of a GitHub repository and push them to `main`.
 2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
-3. After deployment, open `launch.html` and sign in as a patient. The app opens `index.html` and shows the summary sections. **Create health link** encrypts the summary, hosts it on the public [SHL demo API](https://api.vaxx.link), and shows a QR code you can scan right away.
+3. Open `health.html` and confirm that the checks pass.
+4. Open `launch.html`, choose a patient in the sandbox, and sign in. The app returns to `index.html` and shows the record.
 
-| Page | Default GitHub Pages URL |
+| Page | URL |
 | --- | --- |
-| App, after sign-in | `https://<owner>.github.io/<repo>/` |
-| Health check | `https://<owner>.github.io/<repo>/health.html` |
-| Patient sign-in | `https://<owner>.github.io/<repo>/launch.html` |
+| App | https://onewater95.github.io/Smart-App/ |
+| Patient sign-in | https://onewater95.github.io/Smart-App/launch.html |
+| Health check | https://onewater95.github.io/Smart-App/health.html |
 
-These URLs assume a project site with the default domain. A repository named `<owner>.github.io` publishes at `https://<owner>.github.io/`, with the file paths directly under that root. [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+## References
 
-## Patient sign-in
-
-`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The scope includes `patient/Patient.read` plus the summary resources (AllergyIntolerance, Condition, MedicationRequest, Immunization, Observation). The sandbox does not implement `Patient/$summary`, so `index.html` assembles the [International Patient Summary](https://hl7.org/fhir/uv/ips/) in the browser. **Create health link** encrypts that document and hosts it on the public [SHL demo API](https://api.vaxx.link), then builds a [SMART Health Link](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html) you can scan in the [viewer](https://viewer.tcpdev.org/). [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
+- [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
+- [FHIR R4 search](https://hl7.org/fhir/R4/search.html)
+- [SMART Health IT sandbox](https://launch.smarthealthit.org/)
