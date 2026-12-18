@@ -153,10 +153,32 @@
     return observationsFor(observations, code)[0] || null;
   }
 
+  // How many decimals people expect to see for a unit. The server's full
+  // value is kept unchanged in the JSON view; only the display is rounded.
+  // Heights in cm/in: 1 decimal. Cholesterol in mg/dL and blood pressure in
+  // mmHg: whole numbers, as US lab reports show them. mmol/L: 2 decimals.
+  var DISPLAY_DECIMALS = {
+    "cm": 1, "[in_i]": 1, "in": 1, "m": 2,
+    "mg/dl": 0, "mmol/l": 2,
+    "mm[hg]": 0, "mmhg": 0
+  };
+
+  function roundForDisplay(value, unitKey) {
+    var number = Number(value);
+    if (!isFinite(number)) return String(value);
+    var decimals = DISPLAY_DECIMALS.hasOwnProperty(unitKey) ? DISPLAY_DECIMALS[unitKey] : 2;
+    // Number(...) drops trailing zeros, so 180.0 shows as 180.
+    return String(Number(number.toFixed(decimals)));
+  }
+
+  function unitKey(quantity) {
+    return String((quantity && (quantity.code || quantity.unit)) || "").toLowerCase();
+  }
+
   function quantityText(quantity) {
     if (!quantity || quantity.value == null) return "Not recorded";
     var unit = quantity.unit || quantity.code || "";
-    return String(quantity.value) + (unit ? " " + unit : "");
+    return roundForDisplay(quantity.value, unitKey(quantity)) + (unit ? " " + unit : "");
   }
 
   function componentQuantity(observation, code) {
@@ -196,7 +218,8 @@
   function bloodPressureText(reading) {
     if (!reading) return "Not recorded";
     var unit = reading.systolic.unit || reading.systolic.code || "mmHg";
-    return reading.systolic.value + "/" + reading.diastolic.value + " " + unit;
+    return roundForDisplay(reading.systolic.value, unitKey(reading.systolic)) + "/"
+      + roundForDisplay(reading.diastolic.value, unitKey(reading.diastolic)) + " " + unit;
   }
 
   // ---------- Allergies ----------
@@ -332,6 +355,7 @@
     observationsFor: observationsFor,
     latestObservation: latestObservation,
     quantityText: quantityText,
+    roundForDisplay: roundForDisplay,
     bloodPressureReadings: bloodPressureReadings,
     bloodPressureText: bloodPressureText,
     summarizeAllergies: summarizeAllergies,

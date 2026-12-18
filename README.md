@@ -65,6 +65,8 @@ If `launch.html` is opened with an `iss` parameter (for example from the [SMART 
 - **Erroneous records are hidden**: Observations with status `entered-in-error` or `cancelled`, allergies and conditions marked `refuted` or `entered-in-error`, MedicationRequests marked `entered-in-error`, and immunizations that were not `completed` are not shown.
 - **Codes, not free text**: results are matched on the LOINC `system` and `code`, never on `code.text`.
 - **Value and date from the same reading**: a blood pressure value and its date always come from the same Observation.
+- **Readable precision**: values are rounded for display only (height 1 decimal in cm; HDL, LDL and blood pressure as whole numbers in mg/dL and mmHg; 2 decimals in mmol/L). The full value from the server stays unchanged in the JSON view.
+- **Data provenance**: the page footer shows which server the data came from and when it was loaded.
 - **Dates shown as recorded**: date-only values such as `2021-03-03` are shown as written, so the time zone cannot move them to the previous day.
 - **Clear states**: each section separately reports "not permitted", "nothing recorded" and "request failed", and one failed section does not hide the others.
 - **No unsafe HTML**: all FHIR text is inserted with `textContent`.

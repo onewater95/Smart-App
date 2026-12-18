@@ -223,8 +223,12 @@
         showPatient(patient);
         document.getElementById("signed-out").hidden = true;
         document.getElementById("record").hidden = false;
+        // Show where the data came from without the long sandbox launch path.
+        // The full server URL is on the Health check page.
+        var host = serverUrl;
+        try { host = new URL(serverUrl).host; } catch (e) { /* keep full URL */ }
         document.getElementById("data-source").textContent =
-          "Data source: " + serverUrl + " · Loaded " + new Date().toLocaleString();
+          "Data from " + host + " · Loaded " + new Date().toLocaleString();
 
         var pid = encodeURIComponent(client.patient.id);
         var loincTokens = observationCodes.map(function (code) { return "http://loinc.org|" + code; });
