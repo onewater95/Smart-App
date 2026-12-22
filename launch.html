@@ -25,8 +25,14 @@
       // fhir-client resolves this relative URL to the app's index.html.
       redirectUri: "index.html"
     };
+    // Optional ?patient=<id>[,<id>...] limits the sandbox login to those
+    // test patients, because the shared sandbox list changes often.
+    // Only FHIR id characters are accepted.
+    var patientParam = launchParams.get("patient") || "";
     if (!launchParams.has("iss")) {
-      authorizeOptions.iss = APP_CONFIG.sandboxIss;
+      authorizeOptions.iss = /^[A-Za-z0-9\-.]{1,64}(,[A-Za-z0-9\-.]{1,64})*$/.test(patientParam)
+        ? APP_CONFIG.sandboxIssFor(patientParam)
+        : APP_CONFIG.sandboxIss;
     }
 
     // Show a readable message if the client library or authorization request fails.

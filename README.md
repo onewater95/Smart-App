@@ -57,6 +57,8 @@ The app requests only the resource types it displays. `patient/Medication.read` 
 
 Before each section is requested, the app compares the resource type with the scopes the server actually granted (`tokenResponse.scope`). If a scope was not granted, the section says so and no request is sent.
 
+The shared sandbox patient list changes often. To sign in as specific test patients, open `launch.html?patient=<id>` (or several IDs separated by commas); the sandbox login then offers only those patients.
+
 If `launch.html` is opened with an `iss` parameter (for example from the [SMART App Launcher](https://launch.smarthealthit.org/)), that server is used instead of the default sandbox.
 
 ## Responsible data handling
