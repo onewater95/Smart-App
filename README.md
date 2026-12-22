@@ -32,7 +32,7 @@ The app uses [fhirclient.js 3.0.1](https://github.com/smart-on-fhir/client-js) f
 | Section | Request | Resources and elements used |
 | --- | --- | --- |
 | Patient identity | `GET Patient/{id}` | `name`, `gender`, `birthDate` |
-| Recent results | `GET Observation?patient={id}&code=http://loinc.org\|8302-2,85354-9,8480-6,8462-4,2085-9,13457-7&_count=100` | `code`, `status`, `valueQuantity`, `component`, `effectiveDateTime` |
+| Recent results | `GET Observation?patient={id}&code=<LOINC codes below>&_count=100` | `code`, `status`, `valueQuantity`, `component`, `effectiveDateTime` |
 | Allergies | `GET AllergyIntolerance?patient={id}` | `code`, `clinicalStatus`, `verificationStatus`, `criticality`, `reaction.manifestation` |
 | Health problems | `GET Condition?patient={id}` | `code`, `clinicalStatus`, `verificationStatus`, `onset[x]`, `abatement[x]` |
 | Medications | `GET MedicationRequest?patient={id}&_include=MedicationRequest:medication` | `status`, `medication[x]`, `authoredOn`, `dosageInstruction.text`, included `Medication.code` |
@@ -40,7 +40,7 @@ The app uses [fhirclient.js 3.0.1](https://github.com/smart-on-fhir/client-js) f
 
 Every search follows `Bundle.link[relation=next]` until the last page.
 
-LOINC codes: 8302-2 body height, 85354-9 blood pressure panel, 8480-6 systolic, 8462-4 diastolic, 2085-9 HDL cholesterol, 13457-7 LDL cholesterol (calculated).
+LOINC codes: 8302-2 body height; blood pressure panel 85354-9 (current) or 55284-4 (older, used by some Synthea data), with components 8480-6 systolic and 8462-4 diastolic; 2085-9 HDL cholesterol; LDL cholesterol 13457-7 (calculated) or 18262-6 (direct, used by the SMART Health IT sandbox).
 
 ## SMART authorization
 

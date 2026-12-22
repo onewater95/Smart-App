@@ -176,7 +176,9 @@
 
   <script>
     var U = window.FhirUtils;
-    var observationCodes = ["8302-2", "85354-9", "8480-6", "8462-4", "2085-9", "13457-7"];
+    // Every LOINC code the Recent results table can use (defined in fhir-utils.js).
+    var observationCodes = [].concat(U.RESULT_CODES.height, U.RESULT_CODES.hdl, U.RESULT_CODES.ldl,
+      U.BP_PANEL_CODES, U.BP_COMPONENT_CODES);
     var rawData = {};
 
     // Only call ready() after the authorization server redirected back here
@@ -296,9 +298,9 @@
 
     function renderObservations(section, result) {
       var observations = result.matches.filter(function (r) { return r.resourceType === "Observation"; });
-      var height = U.latestObservation(observations, "8302-2");
-      var hdl = U.latestObservation(observations, "2085-9");
-      var ldl = U.latestObservation(observations, "13457-7");
+      var height = U.latestObservation(observations, U.RESULT_CODES.height);
+      var hdl = U.latestObservation(observations, U.RESULT_CODES.hdl);
+      var ldl = U.latestObservation(observations, U.RESULT_CODES.ldl);
       var bp = U.bloodPressureReadings(observations)[0] || null;
 
       setResultRow("height", height ? U.quantityText(height.valueQuantity) : "Not recorded", height);

@@ -5,6 +5,16 @@
 
   var LOINC = "http://loinc.org";
 
+  // LOINC codes the app accepts for each result row.
+  var RESULT_CODES = {
+    height: ["8302-2"],
+    hdl: ["2085-9"],
+    // 13457-7 = LDL calculated, 18262-6 = LDL measured directly.
+    ldl: ["13457-7", "18262-6"]
+  };
+  var BP_PANEL_CODES = ["85354-9", "55284-4"];
+  var BP_COMPONENT_CODES = ["8480-6", "8462-4"];
+
   // ---------- Generic FHIR helpers ----------
 
   // Reads CodeableConcept.text, then the first coding display, then the code.
@@ -143,9 +153,12 @@
       || observation.issued);
   }
 
+  // code may be one LOINC code or a list of codes that mean the same result
+  // (for example LDL measured directly, 18262-6, or calculated, 13457-7).
   function observationsFor(observations, code) {
+    var codes = Array.isArray(code) ? code : [code];
     return observations.filter(function (item) {
-      return isUsableObservation(item) && hasLoincCode(item, code);
+      return isUsableObservation(item) && codes.some(function (c) { return hasLoincCode(item, c); });
     }).sort(function (a, b) { return observationTimestamp(b) - observationTimestamp(a); });
   }
 
@@ -194,7 +207,9 @@
   // diastolic Observations taken at the same time. Value and date always come
   // from the same reading.
   function bloodPressureReadings(observations) {
-    var readings = observationsFor(observations, "85354-9").map(function (panel) {
+    // 85354-9 is the current BP panel code; 55284-4 is the older one that some
+    // Synthea data sets use. Both carry systolic and diastolic components.
+    var readings = observationsFor(observations, BP_PANEL_CODES).map(function (panel) {
       var sys = componentQuantity(panel, "8480-6");
       var dia = componentQuantity(panel, "8462-4");
       return sys && dia ? { systolic: sys, diastolic: dia, observation: panel } : null;
@@ -342,6 +357,9 @@
   }
 
   var api = {
+    RESULT_CODES: RESULT_CODES,
+    BP_PANEL_CODES: BP_PANEL_CODES,
+    BP_COMPONENT_CODES: BP_COMPONENT_CODES,
     codeableText: codeableText,
     conceptCode: conceptCode,
     formatFhirDate: formatFhirDate,
