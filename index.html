@@ -67,6 +67,35 @@
       max-height: 22rem; overflow: auto; margin: 0; padding: 0.75rem;
       border-radius: 0.5rem; background: #0f1724; color: #e6edf6; font-size: 0.8rem;
     }
+    /* Trend charts: light theme only, like the rest of the page.
+       Series colors are categorical slots 1 and 2 of the validated default palette. */
+    .viz-root {
+      --surface-1: #ffffff;
+      --text-primary: #182230;
+      --text-secondary: #465467;
+      --grid: #e2e7ef;
+      --series-1: #257de0;
+      --series-2: #f47230;
+    }
+    .chart { position: relative; margin: 0.5rem 0 1.5rem; }
+    .chart h3 { margin: 0 0 0.35rem; font-size: 1rem; }
+    .legend { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0 0 0.25rem; padding: 0; list-style: none; font-size: 0.85rem; color: var(--text-secondary); }
+    .legend li { display: flex; align-items: center; gap: 0.35rem; }
+    .swatch { display: inline-block; width: 14px; height: 0; border-top: 2px solid; border-radius: 2px; }
+    .chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+    .chart svg text { font-family: inherit; }
+    .tooltip {
+      position: absolute; z-index: 2; pointer-events: none; min-width: 8rem;
+      padding: 0.4rem 0.6rem; border: 1px solid #d8dee8; border-radius: 0.5rem;
+      background: var(--surface-1); box-shadow: 0 4px 14px rgba(24, 34, 48, 0.12);
+      color: var(--text-primary); font-size: 0.85rem; line-height: 1.4;
+    }
+    .tooltip .tip-date { color: var(--text-secondary); font-size: 0.8rem; }
+    .tooltip .tip-row { display: flex; align-items: center; gap: 0.4rem; }
+    details.table-view { font-size: 0.9rem; }
+    details.table-view > summary { cursor: pointer; color: #174ea6; font-weight: 600; }
+    details.table-view table { margin-top: 0.5rem; }
+    details.table-view th, details.table-view td { padding: 0.35rem 0.5rem; }
     nav ul { display: flex; flex-wrap: wrap; gap: 1rem; padding: 0; list-style: none; }
     footer { color: #465467; font-size: 0.85rem; }
     a { color: #174ea6; }
@@ -129,6 +158,13 @@
           </tbody>
         </table>
         <details class="raw"><summary>View FHIR request and JSON</summary><div class="raw-body"></div></details>
+      </section>
+
+      <section aria-labelledby="trends-title" class="viz-root" data-section="trends">
+        <h2 id="trends-title">Trends</h2>
+        <p class="status" role="status" aria-live="polite">Loading trends…</p>
+        <div class="content"></div>
+        <p class="meta">Built from the same Observation search as Recent results. Hover or tap a chart to see each reading.</p>
       </section>
 
       <section aria-labelledby="allergies-title" data-section="allergies">
@@ -260,6 +296,10 @@
         setStatus(status, "This app was not given permission to read " + resourceType
           + " for this patient, so this section is not shown.", "notice");
         rawData[name] = [];
+        if (name === "observations") {
+          setStatus(sectionEl("trends").querySelector(".status"),
+            "Trends need permission to read Observation, which was not granted.", "notice");
+        }
         return;
       }
       var serverUrl = client.state.serverUrl;
@@ -282,6 +322,10 @@
           setStatus(status, "We could not load this section: " + reason
             + " The rest of the record is still available.", "error");
           status.setAttribute("role", "alert");
+          if (name === "observations") {
+            setStatus(sectionEl("trends").querySelector(".status"),
+              "Trends are not available because the results could not be loaded.", "error");
+          }
         });
     }
 
@@ -311,11 +355,290 @@
       if (!height && !hdl && !ldl && !bp) {
         setStatus(section.querySelector(".status"), "This patient has no matching results.", "");
       }
+      renderTrends(observations);
     }
 
     function setResultRow(prefix, text, observation) {
       document.getElementById(prefix + "-value").textContent = text;
       document.getElementById(prefix + "-date").textContent = U.observationDate(observation);
+    }
+
+    // ---------- Trends ----------
+
+    // One chart per measure, never two y-scales on one chart. Blood pressure
+    // shows systolic and diastolic; cholesterol shows LDL and HDL when both
+    // use the same unit (otherwise each gets its own chart).
+    function renderTrends(observations) {
+      var section = sectionEl("trends");
+      var status = section.querySelector(".status");
+      var content = section.querySelector(".content");
+      var charts = [];
+
+      var bp = U.bloodPressurePoints(observations);
+      if (bp.systolic.length) {
+        charts.push({
+          title: "Blood pressure", unit: bp.systolic[bp.systolic.length - 1].unit,
+          series: [
+            { name: "Systolic", color: "var(--series-1)", points: bp.systolic },
+            { name: "Diastolic", color: "var(--series-2)", points: bp.diastolic }
+          ]
+        });
+      }
+
+      var ldl = U.quantityPoints(observations, U.RESULT_CODES.ldl);
+      var hdl = U.quantityPoints(observations, U.RESULT_CODES.hdl);
+      var sameUnit = function (list) {
+        return list.every(function (p) { return p.unitKey === list[0].unitKey; });
+      };
+      var cholesterol = ldl.concat(hdl);
+      if (cholesterol.length && sameUnit(cholesterol)) {
+        charts.push({
+          title: "Cholesterol", unit: cholesterol[0].unit,
+          series: [
+            { name: "LDL", color: "var(--series-1)", points: ldl },
+            { name: "HDL", color: "var(--series-2)", points: hdl }
+          ].filter(function (s) { return s.points.length; })
+        });
+      } else {
+        [["LDL", ldl], ["HDL", hdl]].forEach(function (pair) {
+          if (pair[1].length && sameUnit(pair[1])) {
+            charts.push({ title: pair[0], unit: pair[1][0].unit,
+              series: [{ name: pair[0], color: "var(--series-1)", points: pair[1] }] });
+          }
+        });
+      }
+
+      if (!charts.length) {
+        setStatus(status, "There are no blood pressure or cholesterol readings to chart.", "");
+        return;
+      }
+      status.hidden = true;
+      charts.forEach(function (chart) { content.appendChild(lineChart(chart)); });
+    }
+
+    // Draws one accessible SVG line chart with a legend, direct end labels,
+    // a hover/tap crosshair tooltip and a table view of every reading.
+    function lineChart(spec) {
+      var SVG = "http://www.w3.org/2000/svg";
+      var W = 640, H = 230, M = { top: 14, right: 84, bottom: 30, left: 44 };
+      var plotW = W - M.left - M.right, plotH = H - M.top - M.bottom;
+
+      var wrap = document.createElement("div");
+      wrap.className = "chart";
+      var heading = document.createElement("h3");
+      heading.textContent = spec.title + (spec.unit ? " (" + spec.unit + ")" : "");
+      wrap.appendChild(heading);
+
+      var times = [];
+      spec.series.forEach(function (s) {
+        s.points.forEach(function (p) { if (times.indexOf(p.time) === -1) times.push(p.time); });
+      });
+      times.sort(function (a, b) { return a - b; });
+
+      if (times.length < 2) {
+        var only = document.createElement("p");
+        only.className = "status";
+        only.textContent = "Only one reading is recorded, so there is no trend to show yet.";
+        wrap.appendChild(only);
+        wrap.appendChild(tableView(spec, times));
+        return wrap;
+      }
+
+      if (spec.series.length > 1) {
+        var legend = document.createElement("ul");
+        legend.className = "legend";
+        spec.series.forEach(function (s) {
+          var li = document.createElement("li");
+          var sw = document.createElement("span");
+          sw.className = "swatch";
+          sw.style.borderColor = s.color;
+          li.appendChild(sw);
+          li.appendChild(document.createTextNode(s.name));
+          legend.appendChild(li);
+        });
+        wrap.appendChild(legend);
+      }
+
+      // Scales
+      var values = [];
+      spec.series.forEach(function (s) { s.points.forEach(function (p) { values.push(p.value); }); });
+      var ticks = niceTicks(Math.min.apply(null, values), Math.max.apply(null, values), 4);
+      var yMin = ticks[0], yMax = ticks[ticks.length - 1];
+      var tMin = times[0], tMax = times[times.length - 1];
+      var x = function (t) { return M.left + (t - tMin) / (tMax - tMin) * plotW; };
+      var y = function (v) { return M.top + (1 - (v - yMin) / (yMax - yMin)) * plotH; };
+
+      var svg = document.createElementNS(SVG, "svg");
+      svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", spec.title + " over time, " + times.length
+        + " readings from " + U.formatFhirDate(new Date(tMin).toISOString()) + " to "
+        + U.formatFhirDate(new Date(tMax).toISOString()) + ". A table view follows.");
+      var el = function (name, attrs, parent) {
+        var node = document.createElementNS(SVG, name);
+        Object.keys(attrs).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+        (parent || svg).appendChild(node);
+        return node;
+      };
+      var text = function (str, attrs) {
+        var node = el("text", attrs);
+        node.textContent = str;
+        return node;
+      };
+
+      // Recessive grid and y-axis labels
+      ticks.forEach(function (v) {
+        el("line", { x1: M.left, x2: M.left + plotW, y1: y(v), y2: y(v), stroke: "var(--grid)", "stroke-width": 1 });
+        text(String(v), { x: M.left - 8, y: y(v) + 4, "text-anchor": "end", "font-size": 12, fill: "var(--text-secondary)" });
+      });
+      // x-axis: a few year labels
+      // Ranges shorter than a year get month labels at the two ends instead.
+      var xTicks = yearTicks(tMin, tMax, 5);
+      var shortRange = xTicks.length < 2;
+      if (shortRange) xTicks = [tMin, tMax];
+      xTicks.forEach(function (t) {
+        var label = shortRange ? U.formatFhirDate(new Date(t).toISOString()).slice(0, 7)
+          : String(new Date(t).getFullYear());
+        text(label, {
+          x: x(t), y: H - 8, "text-anchor": "middle", "font-size": 12, fill: "var(--text-secondary)"
+        });
+      });
+
+      // Lines, markers with a 2px surface ring, and direct end labels
+      var endLabels = [];
+      spec.series.forEach(function (s) {
+        if (!s.points.length) return;
+        var d = s.points.map(function (p, i) {
+          return (i ? "L" : "M") + x(p.time).toFixed(1) + " " + y(p.value).toFixed(1);
+        }).join(" ");
+        el("path", { d: d, fill: "none", stroke: s.color, "stroke-width": 2,
+          "stroke-linejoin": "round", "stroke-linecap": "round" });
+        if (s.points.length <= 40) {
+          s.points.forEach(function (p) {
+            el("circle", { cx: x(p.time), cy: y(p.value), r: 4, fill: s.color,
+              stroke: "var(--surface-1)", "stroke-width": 2 });
+          });
+        }
+        var last = s.points[s.points.length - 1];
+        endLabels.push({ name: s.name, y: y(last.value), x: x(last.time) });
+      });
+      endLabels.sort(function (a, b) { return a.y - b.y; });
+      for (var i = 1; i < endLabels.length; i++) {
+        if (endLabels[i].y - endLabels[i - 1].y < 14) endLabels[i].y = endLabels[i - 1].y + 14;
+      }
+      endLabels.forEach(function (l) {
+        text(l.name, { x: M.left + plotW + 10, y: l.y + 4, "font-size": 12, "font-weight": 600,
+          fill: "var(--text-primary)" });
+      });
+
+      // Hover / tap layer: snap to the nearest reading date
+      var cross = el("line", { y1: M.top, y2: M.top + plotH, stroke: "var(--text-secondary)",
+        "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" });
+      var hit = el("rect", { x: M.left - 10, y: 0, width: plotW + 20, height: H, fill: "transparent" });
+      var tip = document.createElement("div");
+      tip.className = "tooltip";
+      tip.hidden = true;
+
+      function show(evt) {
+        var box = svg.getBoundingClientRect();
+        var px = (evt.clientX - box.left) * (W / box.width);
+        var nearest = times.reduce(function (best, t) {
+          return Math.abs(x(t) - px) < Math.abs(x(best) - px) ? t : best;
+        }, times[0]);
+        var cx = x(nearest);
+        cross.setAttribute("x1", cx); cross.setAttribute("x2", cx);
+        cross.setAttribute("visibility", "visible");
+        tip.textContent = "";
+        var dateLine = document.createElement("div");
+        dateLine.className = "tip-date";
+        var rows = [];
+        spec.series.forEach(function (s) {
+          var p = s.points.filter(function (q) { return q.time === nearest; })[0];
+          if (!p) return;
+          dateLine.textContent = p.date;
+          var row = document.createElement("div");
+          row.className = "tip-row";
+          var sw = document.createElement("span");
+          sw.className = "swatch";
+          sw.style.borderColor = s.color;
+          row.appendChild(sw);
+          row.appendChild(document.createTextNode(s.name + ": " + p.display));
+          rows.push(row);
+        });
+        tip.appendChild(dateLine);
+        rows.forEach(function (r) { tip.appendChild(r); });
+        tip.hidden = false;
+        var left = cx / W * box.width + 12;
+        if (left + tip.offsetWidth > box.width) left = cx / W * box.width - tip.offsetWidth - 12;
+        tip.style.left = Math.max(0, left) + "px";
+        tip.style.top = (heading.offsetHeight + 8) + "px";
+      }
+      function hide() { cross.setAttribute("visibility", "hidden"); tip.hidden = true; }
+      hit.addEventListener("pointermove", show);
+      hit.addEventListener("pointerdown", show);
+      hit.addEventListener("pointerleave", hide);
+
+      wrap.appendChild(svg);
+      wrap.appendChild(tip);
+      wrap.appendChild(tableView(spec, times));
+      return wrap;
+    }
+
+    // Every reading as a table, so the chart never relies on color or hover alone.
+    function tableView(spec, times) {
+      var details = document.createElement("details");
+      details.className = "table-view";
+      var summary = document.createElement("summary");
+      summary.textContent = "Show " + spec.title.toLowerCase() + " readings as a table";
+      details.appendChild(summary);
+      var table = document.createElement("table");
+      var head = table.createTHead().insertRow();
+      ["Date"].concat(spec.series.map(function (s) { return s.name; })).forEach(function (label) {
+        var th = document.createElement("th");
+        th.scope = "col";
+        th.textContent = label;
+        head.appendChild(th);
+      });
+      var body = table.createTBody();
+      times.slice().reverse().forEach(function (t) {
+        var row = body.insertRow();
+        var date = "";
+        var cells = spec.series.map(function (s) {
+          var p = s.points.filter(function (q) { return q.time === t; })[0];
+          if (p) date = p.date;
+          return p ? p.display : "—";
+        });
+        var th = document.createElement("th");
+        th.scope = "row";
+        th.textContent = date;
+        row.appendChild(th);
+        cells.forEach(function (c) { row.insertCell().textContent = c; });
+      });
+      details.appendChild(table);
+      return details;
+    }
+
+    // Round axis steps (1, 2 or 5 × 10^n) that cover the data.
+    function niceTicks(min, max, count) {
+      if (min === max) { min -= 1; max += 1; }
+      var raw = (max - min) / count;
+      var mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+      var step = [1, 2, 5, 10].map(function (m) { return m * mag; })
+        .filter(function (s) { return s >= raw; })[0];
+      var start = Math.floor(min / step) * step, end = Math.ceil(max / step) * step;
+      var out = [];
+      for (var v = start; v <= end + step / 2; v += step) out.push(Number(v.toFixed(6)));
+      return out;
+    }
+
+    // January 1 of evenly spaced years inside the range.
+    function yearTicks(tMin, tMax, maxTicks) {
+      var y0 = new Date(tMin).getFullYear() + 1, y1 = new Date(tMax).getFullYear();
+      if (y1 < y0) return [];
+      var step = Math.max(1, Math.ceil((y1 - y0 + 1) / maxTicks));
+      var out = [];
+      for (var yr = y0; yr <= y1; yr += step) out.push(new Date(yr, 0, 1).getTime());
+      return out;
     }
 
     // ---------- Allergies ----------

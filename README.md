@@ -6,6 +6,7 @@ The patient signs in to the [SMART Health IT R4 sandbox](https://launch.smarthea
 
 - **Patient identity**: name, gender, birth date and age
 - **Recent results**: latest height, blood pressure, HDL and LDL
+- **Trends**: line charts of every blood pressure reading (systolic and diastolic) and every LDL and HDL result, with hover or tap details and a table view
 - **Allergies and intolerances**: with status, criticality and reactions
 - **Health problems**: current conditions, with past ones in a collapsible list
 - **Medications**: current prescriptions, with past ones in a collapsible list
@@ -67,10 +68,11 @@ If `launch.html` is opened with an `iss` parameter (for example from the [SMART 
 - **Erroneous records are hidden**: Observations with status `entered-in-error` or `cancelled`, allergies and conditions marked `refuted` or `entered-in-error`, MedicationRequests marked `entered-in-error`, and immunizations that were not `completed` are not shown.
 - **Codes, not free text**: results are matched on the LOINC `system` and `code`, never on `code.text`.
 - **Value and date from the same reading**: a blood pressure value and its date always come from the same Observation.
-- **Readable precision**: values are rounded for display only (height 1 decimal in cm; HDL, LDL and blood pressure as whole numbers in mg/dL and mmHg; 2 decimals in mmol/L). The full value from the server stays unchanged in the JSON view.
+- **Readable precision**: values are rounded for display only (height 1 decimal in cm; HDL, LDL and blood pressure as whole numbers in mg/dL and mmHg; 2 decimals in mmol/L). The full value from the server stays unchanged in the JSON view. Units written as UCUM codes are shown in everyday form on screen (for example `mm[Hg]` as mmHg).
 - **Data provenance**: the page footer shows which server the data came from and when it was loaded.
 - **Dates shown as recorded**: date-only values such as `2021-03-03` are shown as written, so the time zone cannot move them to the previous day.
 - **Clear states**: each section separately reports "not permitted", "nothing recorded" and "request failed", and one failed section does not hide the others.
+- **Charts never rely on color alone**: each line is named at its end and in a legend, and every chart has a table view with the same readings. Two measures never share a chart with two y-axes.
 - **No unsafe HTML**: all FHIR text is inserted with `textContent`.
 - **No data leaves the browser**: the app only talks to the FHIR server. The session lives in this tab's `sessionStorage`; **Sign out** clears it. The Health check never displays the access token.
 - The data shown is sandbox test data for learning, not medical advice.

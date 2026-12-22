@@ -188,9 +188,18 @@
     return String((quantity && (quantity.code || quantity.unit)) || "").toLowerCase();
   }
 
+  // UCUM unit codes such as "mm[Hg]" are precise but awkward to read.
+  // Show the everyday form on screen; the JSON view keeps the original.
+  var DISPLAY_UNITS = { "mm[hg]": "mmHg", "[in_i]": "in", "[lb_av]": "lb", "kg/m2": "kg/m²" };
+
+  function displayUnit(unit) {
+    if (!unit) return "";
+    return DISPLAY_UNITS[String(unit).toLowerCase()] || unit;
+  }
+
   function quantityText(quantity) {
     if (!quantity || quantity.value == null) return "Not recorded";
-    var unit = quantity.unit || quantity.code || "";
+    var unit = displayUnit(quantity.unit || quantity.code || "");
     return roundForDisplay(quantity.value, unitKey(quantity)) + (unit ? " " + unit : "");
   }
 
@@ -232,9 +241,44 @@
 
   function bloodPressureText(reading) {
     if (!reading) return "Not recorded";
-    var unit = reading.systolic.unit || reading.systolic.code || "mmHg";
+    var unit = displayUnit(reading.systolic.unit || reading.systolic.code || "mmHg");
     return roundForDisplay(reading.systolic.value, unitKey(reading.systolic)) + "/"
       + roundForDisplay(reading.diastolic.value, unitKey(reading.diastolic)) + " " + unit;
+  }
+
+  // ---------- Trends ----------
+
+  // Every usable reading of one result, oldest first, as plain points for a
+  // chart: { time, date, value, display, unit }. Readings without a date or a
+  // numeric value cannot be placed on a time axis, so they are left out.
+  function quantityPoints(observations, codes) {
+    return observationsFor(observations, codes).map(function (o) {
+      var q = o.valueQuantity;
+      var time = observationTimestamp(o);
+      if (!q || typeof q.value !== "number" || !time) return null;
+      return {
+        time: time, date: observationDate(o), value: q.value,
+        display: quantityText(q), unit: displayUnit(q.unit || q.code || ""), unitKey: unitKey(q)
+      };
+    }).filter(Boolean).reverse();
+  }
+
+  // Blood pressure readings, oldest first, split into systolic and diastolic.
+  function bloodPressurePoints(observations) {
+    var systolic = [], diastolic = [];
+    bloodPressureReadings(observations).slice().reverse().forEach(function (r) {
+      var time = observationTimestamp(r.observation);
+      if (!time) return;
+      var date = observationDate(r.observation);
+      [[systolic, r.systolic], [diastolic, r.diastolic]].forEach(function (pair) {
+        pair[0].push({
+          time: time, date: date, value: pair[1].value,
+          display: quantityText(pair[1]), unit: displayUnit(pair[1].unit || pair[1].code || "mmHg"),
+          unitKey: unitKey(pair[1])
+        });
+      });
+    });
+    return { systolic: systolic, diastolic: diastolic };
   }
 
   // ---------- Allergies ----------
@@ -373,6 +417,9 @@
     observationsFor: observationsFor,
     latestObservation: latestObservation,
     quantityText: quantityText,
+    displayUnit: displayUnit,
+    quantityPoints: quantityPoints,
+    bloodPressurePoints: bloodPressurePoints,
     roundForDisplay: roundForDisplay,
     bloodPressureReadings: bloodPressureReadings,
     bloodPressureText: bloodPressureText,
