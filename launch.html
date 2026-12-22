@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in | SMART Patient App</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
-  <script src="config.js"></script>
+  <script src="config.js?v=2026-12-21"></script>
 </head>
 <body>
   <main>
@@ -18,6 +18,12 @@
     // Health check page tests the same settings.
     // A different iss on the query string wins, so the SMART Launcher can
     // still start this same page against its own FHIR server.
+    // Any unexpected script error is shown on the page instead of leaving the
+    // student on "Starting patient sign-in…" with no explanation.
+    window.addEventListener("error", function (event) {
+      showLaunchError("The sign-in page hit a script error: " + event.message
+        + ". Please refresh the page (Ctrl + Shift + R) and try again.");
+    });
     var launchParams = new URLSearchParams(window.location.search);
     var authorizeOptions = {
       clientId: APP_CONFIG.clientId,
@@ -28,9 +34,13 @@
     // Optional ?patient=<id>[,<id>...] limits the sandbox login to those
     // test patients, because the shared sandbox list changes often.
     // Only FHIR id characters are accepted.
-    // ?patient=sample uses the sample patient list from config.js.
+    // ?patient=sample uses the sample patient list from config.js. If an old
+    // cached config.js has no list, fall back to the full sandbox list.
     var patientParam = launchParams.get("patient") || "";
-    if (patientParam === "sample") patientParam = APP_CONFIG.samplePatients.join(",");
+    if (patientParam === "sample") {
+      patientParam = window.APP_CONFIG && Array.isArray(APP_CONFIG.samplePatients)
+        ? APP_CONFIG.samplePatients.join(",") : "";
+    }
     if (!launchParams.has("iss")) {
       authorizeOptions.iss = /^[A-Za-z0-9\-.]{1,64}(,[A-Za-z0-9\-.]{1,64})*$/.test(patientParam)
         ? APP_CONFIG.sandboxIssFor(patientParam)
