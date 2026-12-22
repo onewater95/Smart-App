@@ -28,7 +28,9 @@
     // Optional ?patient=<id>[,<id>...] limits the sandbox login to those
     // test patients, because the shared sandbox list changes often.
     // Only FHIR id characters are accepted.
+    // ?patient=sample uses the sample patient list from config.js.
     var patientParam = launchParams.get("patient") || "";
+    if (patientParam === "sample") patientParam = APP_CONFIG.samplePatients.join(",");
     if (!launchParams.has("iss")) {
       authorizeOptions.iss = /^[A-Za-z0-9\-.]{1,64}(,[A-Za-z0-9\-.]{1,64})*$/.test(patientParam)
         ? APP_CONFIG.sandboxIssFor(patientParam)

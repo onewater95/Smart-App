@@ -58,7 +58,12 @@ The app requests only the resource types it displays. `patient/Medication.read` 
 
 Before each section is requested, the app compares the resource type with the scopes the server actually granted (`tokenResponse.scope`). If a scope was not granted, the section says so and no request is sent.
 
-The shared sandbox patient list changes often. To sign in as specific test patients, open `launch.html?patient=<id>` (or several IDs separated by commas); the sandbox login then offers only those patients.
+The shared sandbox patient list changes often and includes other developers' test patients. The Welcome page therefore offers two sign-in links:
+
+- **Sign in with a sample patient** opens `launch.html?patient=sample`, which limits the login to seven sandbox patients (listed in `config.js`) who have height, blood pressure, HDL and LDL results.
+- **Sign in with any sandbox patient** opens `launch.html` with the full list.
+
+To sign in as other specific patients, open `launch.html?patient=<id>` (or several IDs separated by commas).
 
 If `launch.html` is opened with an `iss` parameter (for example from the [SMART App Launcher](https://launch.smarthealthit.org/)), that server is used instead of the default sandbox.
 
@@ -93,7 +98,7 @@ Without a session it checks the default sandbox server. Add `?iss=<FHIR base URL
 1. Put these files at the root of a GitHub repository and push them to `main`.
 2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
 3. Open `health.html` and confirm that the checks pass.
-4. Open `launch.html`, choose a patient in the sandbox, and sign in. The app returns to `index.html` and shows the record.
+4. On the app page, choose **Sign in with a sample patient**, pick a patient, and sign in. The app returns to `index.html` and shows the record.
 
 | Page | URL |
 | --- | --- |
