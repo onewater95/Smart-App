@@ -95,6 +95,8 @@ Without a session it checks the default sandbox server. Add `?iss=<FHIR base URL
 
 ## Publish and verify
 
+GitHub Pages lets browsers keep a copy of each file for about 10 minutes. The HTML pages load `config.js` and `fhir-utils.js` with a version tag (`?v=2026-12-21`). **When you change either script, change that tag in `index.html`, `launch.html` and `health.html`**, so browsers fetch the new script at once.
+
 1. Put these files at the root of a GitHub repository and push them to `main`.
 2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
 3. Open `health.html` and confirm that the checks pass.
